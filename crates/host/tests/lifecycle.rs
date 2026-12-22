@@ -4,6 +4,9 @@
 //! Chromium passes `chrome-extension://<id>/`, Firefox passes `<manifest> <gecko id>`,
 //! and messages are Native Messaging frames on stdin/stdout. Killing the host process
 //! is what happens to it when the browser closes.
+//!
+//! Unix only for now (SIGKILL, process groups, sockets); the Windows port is pending.
+#![cfg(unix)]
 
 use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
