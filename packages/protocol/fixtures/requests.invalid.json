@@ -1,0 +1,11 @@
+[
+  {"code":"VERSION_INCOMPATIBLE","request":{"v":2,"id":"x1","op":"hello","data":{"protocol":2,"extensionVersion":"9"}}},
+  {"code":"VERSION_INCOMPATIBLE","request":{"v":0,"id":"x2","op":"hello","data":{"protocol":0,"extensionVersion":"9"}}},
+  {"code":"BAD_REQUEST","request":{"v":1,"id":"x3","op":"rm -rf","data":{}}},
+  {"code":"BAD_REQUEST","request":{"v":1,"id":"x4","op":"_attach","data":{"browser":"chromium","extensionId":"x","hostVersion":"1"}}},
+  {"code":"BAD_REQUEST","request":{"v":1,"id":"x5","op":"job.create","data":{"requestKey":"k","sourceId":"s1","preset":"original","ffmpegArgs":"-i /etc/passwd"}}},
+  {"code":"BAD_REQUEST","request":{"v":1,"id":"x6","op":"job.get","data":{}}},
+  {"code":"BAD_REQUEST","request":{"v":1,"id":"","op":"settings.get"}},
+  {"code":"BAD_REQUEST","request":{"v":1,"id":"x8","op":"settings.get","data":{"x":1}}},
+  {"code":"BAD_REQUEST","request":{"v":1,"id":"x9","op":"settings.update","data":{"downloadDir":"/etc"}}}
+]

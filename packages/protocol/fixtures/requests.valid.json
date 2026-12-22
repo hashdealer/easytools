@@ -1,0 +1,22 @@
+[
+  {"v":1,"id":"r1","op":"hello","data":{"protocol":1,"extensionVersion":"0.1.0"}},
+  {"v":1,"id":"r2","op":"source.inspect","data":{"url":"https://example.org/video.mp4"}},
+  {"v":1,"id":"r42","op":"job.create","data":{"requestKey":"6f376fc1-8501-4687-aee2-6d842a510c42","sourceId":"s7","preset":"audio-mp3","bitrateKbps":192}},
+  {"v":1,"id":"r4","op":"job.list","data":{"scope":"active","limit":20}},
+  {"v":1,"id":"r5","op":"job.list"},
+  {"v":1,"id":"r6","op":"job.get","data":{"jobId":"j18"}},
+  {"v":1,"id":"r7","op":"job.pause","data":{"jobId":"j18"}},
+  {"v":1,"id":"r8","op":"job.resume","data":{"jobId":"j18"}},
+  {"v":1,"id":"r9","op":"job.cancel","data":{"jobId":"j18"}},
+  {"v":1,"id":"r10","op":"job.retry","data":{"jobId":"j18"}},
+  {"v":1,"id":"r11","op":"job.priority","data":{"jobId":"j18","priority":3}},
+  {"v":1,"id":"r12","op":"result.reveal","data":{"jobId":"j18"}},
+  {"v":1,"id":"r13","op":"history.clear","data":{}},
+  {"v":1,"id":"r14","op":"history.clear","data":{"jobId":"j18"}},
+  {"v":1,"id":"r15","op":"settings.get"},
+  {"v":1,"id":"r16","op":"settings.update","data":{"maxDownloads":2,"speedLimitBps":0}},
+  {"v":1,"id":"r17","op":"source.pickFile"},
+  {"v":1,"id":"r18","op":"output.pickFolder","data":{}},
+  {"v":1,"id":"r19","op":"updates.check"},
+  {"v":1,"id":"r20","op":"updates.apply"}
+]

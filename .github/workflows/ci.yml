@@ -1,0 +1,70 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Unit tests
+        run: cargo test --workspace --exclude easytools-host
+      - name: Protocol bindings are up to date
+        shell: bash
+        run: git diff --exit-code packages/protocol/src/generated
+      - name: Install aria2 (Linux/macOS)
+        if: runner.os != 'Windows'
+        run: ${{ runner.os == 'Linux' && 'sudo apt-get install -y aria2' || 'brew install aria2' }}
+      - name: Lifecycle integration tests (Unix)
+        if: runner.os != 'Windows'
+        run: cargo build -p easytools-engine && cargo test -p easytools-host
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Installer scripts are configured
+        run: node scripts/release/configure.mjs --check
+      - name: Installer end-to-end (sh, and dash on Linux)
+        if: runner.os != 'Windows'
+        run: |
+          node --test tests/install/install.test.mjs
+          if command -v dash >/dev/null; then TEST_SH=dash node --test tests/install/install.test.mjs; fi
+      - name: PowerShell installer parses
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($f in 'installers/install.ps1', 'installers/uninstall.ps1') {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errors) | Out-Null
+            if ($errors) { $errors; exit 1 }
+          }
+      # Windows: build only until the lifecycle tests get a named-pipe/Job Object port.
+      - name: Build host and engine (Windows)
+        if: runner.os == 'Windows'
+        run: cargo build -p easytools-engine -p easytools-host
+
+  extension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r typecheck
+      - run: pnpm -r test
+      - run: pnpm ext:build
+      - run: pnpm dlx web-ext@8 lint --source-dir apps/extension/dist/firefox-mv3

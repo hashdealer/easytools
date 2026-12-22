@@ -1,0 +1,10 @@
+{
+  "responses": [
+    {"v":1,"id":"r42","ok":true,"data":{"jobId":"j18","state":"queued"}},
+    {"v":1,"id":"r43","ok":false,"error":{"code":"RATE_LIMITED","message":"429 from source","action":"wait","retryable":true,"retryAfterMs":30000}}
+  ],
+  "events": [
+    {"v":1,"event":"job.changed","data":{"jobId":"j18","revision":7,"state":"downloading","stage":"aria2c","title":"big.bin","fileName":"big.bin","host":"example.org","preset":"original","priority":0,"bytesDone":1048576,"bytesTotal":4194304,"speedBps":524288,"etaSec":6,"progress":0.25,"connections":8,"downloader":"aria2c","actions":["pause","cancel"],"createdAt":1766400000000,"updatedAt":1766400001000}},
+    {"v":1,"event":"engine.stopping","data":{"reason":"idle"}}
+  ]
+}

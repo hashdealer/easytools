@@ -1,0 +1,9 @@
+/target
+node_modules/
+.output/
+.wxt/
+dist/
+*.log
+.DS_Store
+tests/browser/test-results/
+tests/browser/playwright-report/

@@ -1,0 +1,16 @@
+{
+  "name": "easytools",
+  "private": true,
+  "license": "MIT",
+  "packageManager": "pnpm@12.10.1",
+  "scripts": {
+    "protocol:gen": "cargo test -p easytools-protocol export_bindings",
+    "ext:dev": "pnpm --filter @easytools/extension dev",
+    "ext:build": "pnpm --filter @easytools/extension build && pnpm --filter @easytools/extension build:firefox",
+    "test:ts": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "test:install": "node --test tests/install/install.test.mjs",
+    "release:configure": "node scripts/release/configure.mjs",
+    "install:local": "node scripts/release/local-install.mjs"
+  }
+}
