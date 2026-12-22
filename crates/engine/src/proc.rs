@@ -56,15 +56,18 @@ pub fn spawn(program: &Path, args: &[String]) -> std::io::Result<Proc> {
     }
     let child = cmd.spawn()?;
     #[cfg(windows)]
-    {
+    let job = {
         let job = win::Job::new()?;
         if let Some(h) = child.raw_handle() {
             job.assign(h)?;
         }
-        return Ok(Proc { child, job });
-    }
-    #[cfg(not(windows))]
-    Ok(Proc { child })
+        job
+    };
+    Ok(Proc {
+        child,
+        #[cfg(windows)]
+        job,
+    })
 }
 
 impl Proc {

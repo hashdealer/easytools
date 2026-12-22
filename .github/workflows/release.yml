@@ -1,0 +1,121 @@
+name: Release
+# Builds and signs every platform package for a version tag (vX.Y.Z) and attaches them to a
+# DRAFT release. Nothing is published automatically: the maintainer reviews the draft and
+# publishes it by hand. Needs the repository secret EASYTOOLS_SIGNING_KEY (PEM, from
+# scripts/release/keygen.mjs) and, once the store IDs exist, the variable
+# EASYTOOLS_CHROMIUM_IDS (comma-separated Chromium extension IDs).
+# A manual run (workflow_dispatch) only builds the packages, as a dry run.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { platform: windows-x64, os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { platform: macos-arm64, os: macos-latest, target: aarch64-apple-darwin }
+          - { platform: macos-x64, os: macos-latest, target: x86_64-apple-darwin }
+          # Oldest supported runner: binaries need glibc >= 2.35 (Ubuntu 22.04, Debian 12).
+          - { platform: linux-x64, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { platform: linux-arm64, os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Version
+        id: v
+        shell: bash
+        run: |
+          cargo_v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          v="$cargo_v"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            v="${GITHUB_REF_NAME#v}"
+            [ "$v" = "$cargo_v" ] || { echo "tag $v does not match Cargo.toml $cargo_v"; exit 1; }
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Build engine and host
+        env:
+          EASYTOOLS_CHROMIUM_IDS: ${{ vars.EASYTOOLS_CHROMIUM_IDS }}
+        run: cargo build --release --locked --target ${{ matrix.target }} -p easytools-engine -p easytools-host
+      - name: Fetch pinned tools
+        run: node scripts/release/fetch-tools.mjs --platform ${{ matrix.platform }} --out build/tools
+      - name: Package
+        run: node scripts/release/package.mjs --platform ${{ matrix.platform }} --version ${{ steps.v.outputs.version }} --bin target/${{ matrix.target }}/release --tools build/tools --out dist/release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.platform }}
+          path: dist/release/*
+          if-no-files-found: error
+
+  extension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Store builds (Chrome MV3, Firefox)
+        env:
+          EASYTOOLS_CHANNEL: release
+        run: |
+          pnpm --filter @easytools/extension exec wxt zip
+          pnpm --filter @easytools/extension exec wxt zip -b firefox
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extension
+          path: apps/extension/dist/*.zip
+          if-no-files-found: error
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: [package, extension]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          path: dist/release
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: extension
+          path: dist/extension
+      - name: Installers carry this repository and key
+        run: node scripts/release/configure.mjs --check
+      - name: Sign
+        env:
+          EASYTOOLS_SIGNING_KEY: ${{ secrets.EASYTOOLS_SIGNING_KEY }}
+        run: |
+          [ -n "$EASYTOOLS_SIGNING_KEY" ] || { echo "secret EASYTOOLS_SIGNING_KEY is not set"; exit 1; }
+          umask 077
+          printf '%s\n' "$EASYTOOLS_SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
+          node scripts/release/sign.mjs --dir dist/release --version "${GITHUB_REF_NAME#v}" --key "$RUNNER_TEMP/key.pem"
+          rm -f "$RUNNER_TEMP/key.pem"
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "EasyTools ${GITHUB_REF_NAME#v}" \
+            --notes "Черновик: проверьте и опубликуйте вручную. Установка — команда со страницы установки расширения." \
+            dist/release/* dist/extension/*

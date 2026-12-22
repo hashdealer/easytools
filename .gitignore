@@ -7,3 +7,4 @@ dist/
 .DS_Store
 tests/browser/test-results/
 tests/browser/playwright-report/
+build/
