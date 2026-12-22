@@ -212,55 +212,54 @@ pub async fn listen(engine: Arc<Engine>) -> std::io::Result<()> {
 }
 
 #[cfg(windows)]
-pub async fn listen(engine: Arc<Engine>) -> std::io::Result<()> {
+mod pipe {
     use std::ffi::c_void;
-    use tokio::net::windows::named_pipe::ServerOptions;
+    use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
     use windows_sys::Win32::Foundation::LocalFree;
     use windows_sys::Win32::Security::Authorization::{
         ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
     };
     use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 
-    let name = p::local::pipe_name();
-    let sid = p::local::win::current_user_sid().ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::PermissionDenied, "cannot read user SID")
-    })?;
-    // Protected DACL: full access for the current user only.
-    let sddl: Vec<u16> = format!("D:P(A;;GA;;;{sid})")
-        .encode_utf16()
-        .chain([0])
-        .collect();
-    let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
-    // SAFETY: valid null-terminated SDDL string and out-pointer.
-    if unsafe {
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            sddl.as_ptr(),
-            SDDL_REVISION_1,
-            &mut sd,
-            std::ptr::null_mut(),
-        )
-    } == 0
-    {
-        return Err(std::io::Error::last_os_error());
-    }
-    /// Owns the descriptor for the listener's lifetime and frees it on every exit path.
-    struct OwnedSd(PSECURITY_DESCRIPTOR);
+    /// Security descriptor owned for the listener's lifetime, freed on drop. All raw
+    /// pointers stay inside these synchronous helpers, so the async listener is `Send`.
+    pub struct Security(PSECURITY_DESCRIPTOR);
     // SAFETY: LocalAlloc'd memory that is only read after creation; not tied to a thread.
-    unsafe impl Send for OwnedSd {}
-    unsafe impl Sync for OwnedSd {}
-    impl Drop for OwnedSd {
+    unsafe impl Send for Security {}
+    unsafe impl Sync for Security {}
+    impl Drop for Security {
         fn drop(&mut self) {
             // SAFETY: allocated by ConvertStringSecurityDescriptorToSecurityDescriptorW.
             unsafe { LocalFree(self.0) };
         }
     }
-    let sd = OwnedSd(sd);
-    // SECURITY_ATTRIBUTES holds raw pointers, so it is built per call and never lives
-    // across an await (the listener future must be Send).
-    let create = |first: bool| {
+
+    /// Protected DACL: full access for the given user only.
+    pub fn current_user_only(sid: &str) -> std::io::Result<Security> {
+        let sddl: Vec<u16> = format!("D:P(A;;GA;;;{sid})")
+            .encode_utf16()
+            .chain([0])
+            .collect();
+        let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+        // SAFETY: valid null-terminated SDDL string and out-pointer.
+        let ok = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                sddl.as_ptr(),
+                SDDL_REVISION_1,
+                &mut sd,
+                std::ptr::null_mut(),
+            )
+        };
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(Security(sd))
+    }
+
+    pub fn create(name: &str, sec: &Security, first: bool) -> std::io::Result<NamedPipeServer> {
         let mut sa = SECURITY_ATTRIBUTES {
             nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
-            lpSecurityDescriptor: sd.0,
+            lpSecurityDescriptor: sec.0,
             bInheritHandle: 0,
         };
         // SAFETY: `sa` and the descriptor it points to outlive the call.
@@ -270,18 +269,27 @@ pub async fn listen(engine: Arc<Engine>) -> std::io::Result<()> {
                 .reject_remote_clients(true)
                 .max_instances(64)
                 .create_with_security_attributes_raw(
-                    &name,
+                    name,
                     &mut sa as *mut SECURITY_ATTRIBUTES as *mut c_void,
                 )
         }
-    };
-    let mut server = create(true)?;
+    }
+}
+
+#[cfg(windows)]
+pub async fn listen(engine: Arc<Engine>) -> std::io::Result<()> {
+    let name = p::local::pipe_name();
+    let sid = p::local::win::current_user_sid().ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::PermissionDenied, "cannot read user SID")
+    })?;
+    let sec = pipe::current_user_only(&sid)?;
+    let mut server = pipe::create(&name, &sec, true)?;
     elog!("listening on {name}");
     loop {
         tokio::select! {
             r = server.connect() => {
-                if r.is_err() { server = create(false)?; continue; }
-                let next = create(false)?;
+                if r.is_err() { server = pipe::create(&name, &sec, false)?; continue; }
+                let next = pipe::create(&name, &sec, false)?;
                 let client = std::mem::replace(&mut server, next);
                 tokio::spawn(serve_conn(engine.clone(), client));
             }
