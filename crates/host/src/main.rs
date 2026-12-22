@@ -68,33 +68,65 @@ const EXE: &str = if cfg!(windows) { ".exe" } else { "" };
 
 /// Installed layout: `<app>/bin/easytools-host` starts `<app>/versions/<current>/easytools-engine`,
 /// so an update only has to switch `<app>/current`. Development builds use the sibling binary.
-fn engine_path() -> Option<PathBuf> {
+fn app_dir() -> Option<PathBuf> {
     let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    if dir.file_name().is_some_and(|n| n == "bin")
-        && let Some(app) = dir.parent()
-        && let Ok(v) = std::fs::read_to_string(app.join("current"))
-    {
-        let v = v.trim();
-        if p::local::valid_version(v) {
-            let e = app
-                .join("versions")
-                .join(v)
-                .join(format!("easytools-engine{EXE}"));
-            if e.is_file() {
-                return Some(e);
-            }
-        }
+    if dir.file_name()? != "bin" {
+        return None;
     }
+    let app = dir.parent()?.to_path_buf();
+    app.join("current").is_file().then_some(app)
+}
+
+fn read_version(app: &std::path::Path, file: &str) -> Option<String> {
+    let v = std::fs::read_to_string(app.join(file)).ok()?;
+    let v = v.trim().to_string();
+    p::local::valid_version(&v).then_some(v)
+}
+
+fn engine_in(app: &std::path::Path, version: &str) -> Option<PathBuf> {
+    let e = app
+        .join("versions")
+        .join(version)
+        .join(format!("easytools-engine{EXE}"));
+    e.is_file().then_some(e)
+}
+
+fn engine_path() -> Option<PathBuf> {
+    if let Some(app) = app_dir()
+        && let Some(e) = read_version(&app, "current").and_then(|v| engine_in(&app, &v))
+    {
+        return Some(e);
+    }
+    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
     let p = dir.join(format!("easytools-engine{EXE}"));
     p.is_file().then_some(p)
 }
 
+/// The current version does not start: go back to the previous one and remember the
+/// failed version so the updater does not install it again.
+fn roll_back() -> Option<PathBuf> {
+    let app = app_dir()?;
+    let current = read_version(&app, "current")?;
+    let previous = read_version(&app, "previous").filter(|p| *p != current)?;
+    let engine = engine_in(&app, &previous)?;
+    eprintln!("easytools-host: engine {current} does not start; rolling back to {previous}");
+    use std::io::Write;
+    let mut bad = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(app.join("bad-versions"))
+        .ok()?;
+    let _ = writeln!(bad, "{current}");
+    let tmp = app.join("current.rollback");
+    std::fs::write(&tmp, format!("{previous}\n")).ok()?;
+    std::fs::rename(&tmp, app.join("current")).ok()?;
+    let _ = std::fs::remove_file(app.join("previous"));
+    Some(engine)
+}
+
 /// Start the engine so that it survives this host, the browser port and the browser.
-fn spawn_engine() -> std::io::Result<()> {
-    let exe = engine_path().ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::NotFound, "engine binary missing")
-    })?;
-    let mut cmd = std::process::Command::new(&exe);
+fn spawn_engine(exe: &std::path::Path) -> std::io::Result<()> {
+    let mut cmd = std::process::Command::new(exe);
     cmd.stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
@@ -152,17 +184,40 @@ async fn try_connect() -> std::io::Result<EngineStream> {
     }
 }
 
-async fn connect() -> std::io::Result<EngineStream> {
-    if let Ok(s) = try_connect().await {
-        return Ok(s);
-    }
-    spawn_engine()?;
-    let deadline = Instant::now() + Duration::from_secs(10);
+async fn wait_for_engine(timeout: Duration) -> std::io::Result<EngineStream> {
+    let deadline = Instant::now() + timeout;
     loop {
         match try_connect().await {
             Ok(s) => return Ok(s),
             Err(e) if Instant::now() > deadline => return Err(e),
             Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
+        }
+    }
+}
+
+async fn connect() -> std::io::Result<EngineStream> {
+    if let Ok(s) = try_connect().await {
+        return Ok(s);
+    }
+    let exe = engine_path().ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::NotFound, "engine binary missing")
+    })?;
+    let first = match spawn_engine(&exe) {
+        Ok(()) => wait_for_engine(Duration::from_secs(10)).await,
+        Err(e) => Err(e),
+    };
+    match first {
+        Ok(s) => Ok(s),
+        Err(e) => {
+            // Another engine may have won the start race meanwhile.
+            if let Ok(s) = try_connect().await {
+                return Ok(s);
+            }
+            let Some(previous) = roll_back() else {
+                return Err(e);
+            };
+            spawn_engine(&previous)?;
+            wait_for_engine(Duration::from_secs(10)).await
         }
     }
 }

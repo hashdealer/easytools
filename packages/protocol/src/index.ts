@@ -8,6 +8,8 @@ export type { Event } from "./generated/Event";
 export type { EventKind } from "./generated/EventKind";
 export type { HelloRequest } from "./generated/HelloRequest";
 export type { HelloResponse } from "./generated/HelloResponse";
+export type { UpdateState } from "./generated/UpdateState";
+export type { UpdateStatus } from "./generated/UpdateStatus";
 export type { HistoryClearRequest } from "./generated/HistoryClearRequest";
 export type { InspectRequest } from "./generated/InspectRequest";
 export type { JobAction } from "./generated/JobAction";

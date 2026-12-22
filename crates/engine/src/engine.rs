@@ -56,6 +56,7 @@ pub struct Engine {
     pub shutdown: CancellationToken,
     pub idle_timeout: Duration,
     components: Mutex<Option<Vec<p::ComponentInfo>>>,
+    pub updater: Option<Arc<crate::update::Updater>>,
 }
 
 pub type Result<T> = std::result::Result<T, ErrorBody>;
@@ -100,7 +101,7 @@ impl Engine {
         Arc::new(Engine {
             db: Mutex::new(db),
             settings: Mutex::new(settings),
-            exe_dir,
+            exe_dir: exe_dir.clone(),
             http: netguard::http_client(crate::USER_AGENT),
             events,
             live: Default::default(),
@@ -112,6 +113,7 @@ impl Engine {
             shutdown: CancellationToken::new(),
             idle_timeout,
             components: Mutex::new(None),
+            updater: crate::update::Updater::new(&exe_dir).map(Arc::new),
         })
     }
 
@@ -313,7 +315,10 @@ impl Engine {
 
     /// No running or queued jobs, no requests in flight, and no request for `idle_timeout`.
     pub fn is_idle(&self) -> bool {
-        if !self.live.lock().unwrap().is_empty() || self.in_flight.load(Ordering::SeqCst) > 0 {
+        if !self.live.lock().unwrap().is_empty()
+            || self.in_flight.load(Ordering::SeqCst) > 0
+            || self.updater.as_ref().is_some_and(|u| u.busy())
+        {
             return false;
         }
         let queued = self
@@ -323,6 +328,17 @@ impl Engine {
             .count_in(&[JobState::Queued])
             .unwrap_or(1);
         queued == 0 && self.last_activity.lock().unwrap().elapsed() >= self.idle_timeout
+    }
+
+    /// Nothing running or queued (an update may switch versions).
+    pub fn no_active_jobs(&self) -> bool {
+        self.live.lock().unwrap().is_empty()
+            && self
+                .db
+                .lock()
+                .unwrap()
+                .count_in(&[JobState::Queued])
+                .is_ok_and(|n| n == 0)
     }
 
     pub fn stop_all_for_shutdown(&self) {
@@ -396,12 +412,32 @@ impl Engine {
                 Ok(serde_json::to_value(self.settings.lock().unwrap().clone()).unwrap())
             }
             C::SettingsUpdate(patch) => self.update_settings(patch),
-            C::SourcePickFile | C::OutputPickFolder | C::UpdatesCheck | C::UpdatesApply => {
-                Err(err(
-                    ErrorCode::UnsupportedAction,
-                    "not implemented in this build (stage 1)",
-                ))
+            C::UpdatesCheck => {
+                let Some(u) = self.updater.clone() else {
+                    return Ok(serde_json::to_value(crate::update::Updater::unsupported()).unwrap());
+                };
+                u.check(&self.http).await;
+                if self.no_active_jobs() {
+                    u.apply();
+                }
+                Ok(serde_json::to_value(u.status()).unwrap())
             }
+            C::UpdatesApply => {
+                let Some(u) = self.updater.clone() else {
+                    return Ok(serde_json::to_value(crate::update::Updater::unsupported()).unwrap());
+                };
+                if !self.no_active_jobs() {
+                    return Err(err(
+                        ErrorCode::Busy,
+                        "jobs are running; the update waits for them",
+                    ));
+                }
+                Ok(serde_json::to_value(u.apply()).unwrap())
+            }
+            C::SourcePickFile | C::OutputPickFolder => Err(err(
+                ErrorCode::UnsupportedAction,
+                "not implemented in this build (stage 1)",
+            )),
         }
     }
 

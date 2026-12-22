@@ -27,6 +27,7 @@ dirs.workspace = true
 url.workspace = true
 percent-encoding.workspace = true
 httpdate.workspace = true
+p256 = { version = "0.14", features = ["ecdsa", "pem"] }
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

@@ -38,7 +38,7 @@ jobs:
       - name: Installer end-to-end (sh, and dash on Linux)
         if: runner.os != 'Windows'
         run: |
-          node --test tests/install/install.test.mjs
+          node --test tests/install/install.test.mjs tests/install/update.test.mjs
           if command -v dash >/dev/null; then TEST_SH=dash node --test tests/install/install.test.mjs; fi
       - name: PowerShell installer parses
         if: runner.os == 'Windows'

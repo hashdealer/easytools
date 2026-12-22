@@ -415,6 +415,46 @@ pub struct ComponentInfo {
     pub available: bool,
 }
 
+/// Answer to `updates.check` / `updates.apply`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct UpdateStatus {
+    pub state: UpdateState,
+    /// Version installed by the installer (the running engine's version folder).
+    #[ts(optional)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installed: Option<String>,
+    /// Newer verified version, downloaded or applied.
+    #[ts(optional)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub available: Option<String>,
+    /// Unix seconds of the last successful check.
+    #[ts(optional)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_check: Option<u64>,
+    /// Technical detail for `failed` (no secrets, no URLs with parameters).
+    #[ts(optional)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum UpdateState {
+    /// Development build or not installed by the installer: updates come from git.
+    Unsupported,
+    UpToDate,
+    Checking,
+    Downloading,
+    /// Downloaded and verified; switched to when no job is running.
+    Ready,
+    /// Active from the next engine start.
+    Applied,
+    Failed,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]

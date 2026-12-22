@@ -1,4 +1,4 @@
-import type { Settings as S } from "@easytools/protocol";
+import type { Settings as S, UpdateStatus } from "@easytools/protocol";
 import { useEffect, useState } from "react";
 import { ErrorText } from "@/components/ErrorText";
 import { Button } from "@/components/ui/button";
@@ -84,6 +84,7 @@ export function Settings({ theme, setTheme }: { theme: "gold" | "blue"; setTheme
         </Card>
       )}
       {error && <ErrorText error={error.body} />}
+      {engine.status !== "missing" && <Updates />}
       <Card className="space-y-2">
         <h3 className="font-medium">{L.diagnostics}</h3>
         {engine.hello && (
@@ -114,5 +115,62 @@ export function Settings({ theme, setTheme }: { theme: "gold" | "blue"; setTheme
         {copied && <span role="status" className="ml-2">{L.copied}</span>}
       </Card>
     </section>
+  );
+}
+
+/** Updates are automatic; this shows their state and allows an immediate check. */
+function Updates() {
+  const L = t.dashboard.settings;
+  const [st, setSt] = useState<UpdateStatus | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<EngineError | undefined>();
+  return (
+    <Card className="space-y-2">
+      <h3 className="font-medium">{L.updates}</h3>
+      <p className="text-sm text-muted-foreground">{L.updatesAuto}</p>
+      {st && (
+        <div role="status" className="space-y-1 text-sm">
+          <p>{L.update[st.state]}</p>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3">
+            {st.installed && (
+              <>
+                <dt className="text-muted-foreground">{L.installedVersion}</dt>
+                <dd>{st.installed}</dd>
+              </>
+            )}
+            {st.available && (
+              <>
+                <dt className="text-muted-foreground">{L.availableVersion}</dt>
+                <dd>{st.available}</dd>
+              </>
+            )}
+            {st.lastCheck != null && (
+              <>
+                <dt className="text-muted-foreground">{L.lastCheck}</dt>
+                <dd>{new Date(Number(st.lastCheck) * 1000).toLocaleString("ru-RU")}</dd>
+              </>
+            )}
+          </dl>
+        </div>
+      )}
+      <Button
+        variant="outline"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setError(undefined);
+          try {
+            setSt(await client.call<UpdateStatus>("updates.check"));
+          } catch (e) {
+            setError(e as EngineError);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {busy ? L.checking : L.checkUpdates}
+      </Button>
+      {error && <ErrorText error={error.body} />}
+    </Card>
   );
 }

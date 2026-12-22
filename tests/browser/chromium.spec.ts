@@ -154,3 +154,12 @@ test("AT01: no engine → one command to copy → engine found by itself, EasyTo
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("settings show update status; a development engine says it updates from source", async () => {
+  const page = await context.newPage();
+  await page.goto(`chrome-extension://${extId}/dashboard.html#/settings`);
+  await expect(page.getByRole("heading", { name: "Обновления" })).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Проверить сейчас" }).click();
+  await expect(page.getByText("Сборка для разработки: обновляется из исходного кода.")).toBeVisible({ timeout: 20_000 });
+  await page.close();
+});

@@ -190,6 +190,8 @@ main() {
 	cp "$app/versions/$version/easytools-host" "$app/bin/.easytools-host.new"
 	chmod 755 "$app/bin/.easytools-host.new"
 	mv -f "$app/bin/.easytools-host.new" "$app/bin/easytools-host"
+	# An explicit install overrides an earlier automatic rollback of this version.
+	rm -f "$app/bad-versions"
 	printf '%s\n' "$version" >"$app/.current.new"
 	mv -f "$app/.current.new" "$app/current"
 	if [ -n "$previous" ] && [ "$previous" != "$version" ]; then

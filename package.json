@@ -9,7 +9,7 @@
     "ext:build": "pnpm --filter @easytools/extension build && pnpm --filter @easytools/extension build:firefox",
     "test:ts": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
-    "test:install": "node --test tests/install/install.test.mjs",
+    "test:install": "node --test tests/install/install.test.mjs tests/install/update.test.mjs",
     "release:configure": "node scripts/release/configure.mjs",
     "install:local": "node scripts/release/local-install.mjs"
   }

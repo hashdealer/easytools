@@ -180,6 +180,8 @@ function Install-EasyTools {
         Copy-Item -LiteralPath "$target\easytools-host.exe" -Destination "$hostExe.new" -Force
         if (Test-Path $hostExe) { Move-Item -LiteralPath $hostExe -Destination "$hostExe.$([Guid]::NewGuid().ToString('N')).old" -Force }
         Move-Item -LiteralPath "$hostExe.new" -Destination $hostExe
+        # An explicit install overrides an earlier automatic rollback of this version.
+        Remove-Item -LiteralPath "$app\bad-versions" -Force -ErrorAction SilentlyContinue
         [IO.File]::WriteAllText("$app\current.new", "$version`n")
         Move-Item -LiteralPath "$app\current.new" -Destination "$app\current" -Force
         if ($previous -and $previous -ne $version) { [IO.File]::WriteAllText("$app\previous", "$previous`n") }

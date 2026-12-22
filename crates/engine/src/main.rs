@@ -14,6 +14,7 @@ mod netguard;
 mod probe;
 mod proc;
 mod publish;
+mod update;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -145,6 +146,9 @@ async fn run(engine: Arc<engine::Engine>) {
     tokio::spawn(engine.clone().scheduler());
     tokio::spawn(engine.clone().emitter());
     let listener = tokio::spawn(ipc::listen(engine.clone()));
+    if let Some(u) = engine.updater.clone() {
+        tokio::spawn(update_loop(engine.clone(), u));
+    }
 
     let reason = loop {
         tokio::select! {
@@ -169,6 +173,30 @@ async fn run(engine: Arc<engine::Engine>) {
     engine.shutdown.cancel();
     if let Ok(Err(e)) = listener.await {
         elog!("listener error: {e}")
+    }
+}
+
+/// Daily check while EasyTools is in use (the engine only runs on demand), and the
+/// switch to a staged version once no job is running.
+async fn update_loop(engine: Arc<engine::Engine>, u: Arc<update::Updater>) {
+    // Let the request that started the engine go first.
+    tokio::time::sleep(Duration::from_secs(if cfg!(debug_assertions) {
+        1
+    } else {
+        10
+    }))
+    .await;
+    loop {
+        if u.due() {
+            u.check(&engine.http).await;
+        }
+        if u.status().state == easytools_protocol::UpdateState::Ready && engine.no_active_jobs() {
+            u.apply();
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(Duration::from_secs(60)) => {}
+            _ = engine.shutdown.cancelled() => return,
+        }
     }
 }
 
