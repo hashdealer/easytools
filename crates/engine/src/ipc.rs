@@ -243,35 +243,50 @@ pub async fn listen(engine: Arc<Engine>) -> std::io::Result<()> {
     {
         return Err(std::io::Error::last_os_error());
     }
-    let mut sa = SECURITY_ATTRIBUTES {
-        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
-        lpSecurityDescriptor: sd,
-        bInheritHandle: 0,
+    /// Owns the descriptor for the listener's lifetime and frees it on every exit path.
+    struct OwnedSd(PSECURITY_DESCRIPTOR);
+    // SAFETY: LocalAlloc'd memory that is only read after creation; not tied to a thread.
+    unsafe impl Send for OwnedSd {}
+    unsafe impl Sync for OwnedSd {}
+    impl Drop for OwnedSd {
+        fn drop(&mut self) {
+            // SAFETY: allocated by ConvertStringSecurityDescriptorToSecurityDescriptorW.
+            unsafe { LocalFree(self.0) };
+        }
+    }
+    let sd = OwnedSd(sd);
+    // SECURITY_ATTRIBUTES holds raw pointers, so it is built per call and never lives
+    // across an await (the listener future must be Send).
+    let create = |first: bool| {
+        let mut sa = SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: sd.0,
+            bInheritHandle: 0,
+        };
+        // SAFETY: `sa` and the descriptor it points to outlive the call.
+        unsafe {
+            ServerOptions::new()
+                .first_pipe_instance(first)
+                .reject_remote_clients(true)
+                .max_instances(64)
+                .create_with_security_attributes_raw(
+                    &name,
+                    &mut sa as *mut SECURITY_ATTRIBUTES as *mut c_void,
+                )
+        }
     };
-    let create = |first: bool, sa: &mut SECURITY_ATTRIBUTES| unsafe {
-        ServerOptions::new()
-            .first_pipe_instance(first)
-            .reject_remote_clients(true)
-            .max_instances(64)
-            .create_with_security_attributes_raw(
-                &name,
-                sa as *mut SECURITY_ATTRIBUTES as *mut c_void,
-            )
-    };
-    let mut server = create(true, &mut sa)?;
+    let mut server = create(true)?;
     elog!("listening on {name}");
     loop {
         tokio::select! {
             r = server.connect() => {
-                if r.is_err() { server = create(false, &mut sa)?; continue; }
-                let next = create(false, &mut sa)?;
+                if r.is_err() { server = create(false)?; continue; }
+                let next = create(false)?;
                 let client = std::mem::replace(&mut server, next);
                 tokio::spawn(serve_conn(engine.clone(), client));
             }
             _ = engine.shutdown.cancelled() => break,
         }
     }
-    // SAFETY: sd was allocated by ConvertStringSecurityDescriptorToSecurityDescriptorW.
-    unsafe { LocalFree(sd) };
     Ok(())
 }
